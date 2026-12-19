@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Currency converter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e9eef3; --card:#ffffff; --ink:#12223a; --muted:#5d6b7f; --line:#d5dde7;
+  --accent:#0f766e; --accent-soft:#d9f0ec; --warn:#b45309; --live:#15803d;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#101a28; --card:#18253a; --ink:#e8eef6; --muted:#9aa8bc; --line:#2a3a54;
+    --accent:#2dd4bf; --accent-soft:#12342f; --warn:#fbbf24; --live:#4ade80; color-scheme: dark; }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Sora",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  min-height:100vh;display:flex;justify-content:center;padding:24px 14px 48px}
+main{width:100%;max-width:560px}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+h1{font-size:1.25rem;margin:0 0 4px;font-weight:700}
+.status{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+.dot.live{background:var(--live)} .dot.stale{background:var(--warn)}
+button{font:inherit;color:inherit}
+.refresh{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 12px;cursor:pointer;font-size:.8rem}
+.refresh:hover{border-color:var(--accent)}
+.refresh:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.row{display:grid;grid-template-columns:96px 1fr 34px;align-items:center;gap:10px;padding:14px 14px 14px 16px;
+  border-bottom:1px solid var(--line);border-left:4px solid transparent}
+.row:last-child{border-bottom:0}
+.row.active{border-left-color:var(--accent);background:var(--accent-soft)}
+.code{font-weight:700;font-size:1.1rem}
+.name{display:block;font-size:.72rem;color:var(--muted);font-weight:400;margin-top:2px;line-height:1.2}
+.val{min-width:0}
+.val input{width:100%;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;font-size:1.55rem;
+  text-align:right;font-variant-numeric:tabular-nums;padding:2px 0}
+.row.active .val input{font-size:1.9rem}
+.rate{display:block;text-align:right;font-size:.72rem;color:var(--muted);margin-top:2px;min-height:1em}
+.rm{width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;font-size:1.2rem;line-height:1}
+.rm:hover:not(:disabled){background:var(--line);color:var(--ink)}
+.rm:disabled{opacity:.25;cursor:not-allowed}
+.add{margin-top:14px;display:flex;gap:10px;align-items:center}
+.add label{font-size:.85rem;color:var(--muted)}
+select{flex:1;font:inherit;font-size:.95rem;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.note{margin-top:14px;font-size:.78rem;color:var(--muted);line-height:1.5}
+@media (max-width:420px){ .row{grid-template-columns:78px 1fr 30px;gap:6px;padding-left:12px} .val input{font-size:1.3rem} .row.active .val input{font-size:1.5rem} }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Currency converter</h1>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText">Starting…</span></div>
+    </div>
+    <button class="refresh" id="refresh" type="button">Refresh rates</button>
+  </header>
+
+  <div class="list" id="list" aria-live="polite"></div>
+
+  <div class="add">
+    <label for="addSel">Add currency</label>
+    <select id="addSel"></select>
+  </div>
+
+  <p class="note">Type an amount in any row and every other currency updates instantly. Rates refresh automatically while you are online; offline, the last saved rates are used.</p>
+</main>
+
+<script>
+(function(){
+  var NAMES = {
+    PKR:"Pakistani rupee",USD:"US dollar",EUR:"Euro",GBP:"British pound",AED:"UAE dirham",SAR:"Saudi riyal",
+    INR:"Indian rupee",CNY:"Chinese yuan",JPY:"Japanese yen",CAD:"Canadian dollar",AUD:"Australian dollar",
+    CHF:"Swiss franc",TRY:"Turkish lira",QAR:"Qatari riyal",KWD:"Kuwaiti dinar",BHD:"Bahraini dinar",
+    OMR:"Omani rial",MYR:"Malaysian ringgit",SGD:"Singapore dollar",THB:"Thai baht",IDR:"Indonesian rupiah",
+    BDT:"Bangladeshi taka",LKR:"Sri Lankan rupee",NPR:"Nepalese rupee",AFN:"Afghan afghani",EGP:"Egyptian pound",
+    ZAR:"South African rand",NZD:"New Zealand dollar",HKD:"Hong Kong dollar",KRW:"South Korean won",
+    RUB:"Russian ruble",BRL:"Brazilian real",MXN:"Mexican peso",SEK:"Swedish krona",NOK:"Norwegian krone",DKK:"Danish krone"
+  };
+  // Approximate sample rates per 1 USD, used only if there is no live or saved data yet.
+  var FALLBACK = {USD:1,PKR:279,EUR:0.85,GBP:0.735,AED:3.6725,SAR:3.75,INR:88,CNY:7.1,JPY:156,CAD:1.363,AUD:1.5,
+    CHF:0.8,TRY:42,QAR:3.64,KWD:0.306,BHD:0.376,OMR:0.385,MYR:4.2,SGD:1.3,THB:32,IDR:16500,BDT:122,LKR:305,
+    NPR:140,AFN:66,EGP:48,ZAR:17.5,NZD:1.7,HKD:7.8,KRW:1400,RUB:80,BRL:5.4,MXN:18.5,SEK:9.4,NOK:10,DKK:6.35};
+  var SOURCES = [
+    {url:"https://open.er-api.com/v6/latest/USD", parse:function(d){ return (d && d.result === "success") ? d.rates : null; }},
+    {url:"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", parse:function(d){
+      if (!d || !d.usd) return null; var o = {}; Object.keys(d.usd).forEach(function(k){ o[k.toUpperCase()] = d.usd[k]; }); return o; }},
+    {url:"https://latest.currency-api.pages.dev/v1/currencies/usd.json", parse:function(d){
+      if (!d || !d.usd) return null; var o = {}; Object.keys(d.usd).forEach(function(k){ o[k.toUpperCase()] = d.usd[k]; }); return o; }}
+  ];
+  var REFRESH_MS = 5 * 60 * 1000;
+
+  function load(key){ try{ return JSON.parse(localStorage.getItem(key)); }catch(e){ return null; } }
+  function save(key, val){ try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){} }
+
+  var saved = load("cc_state");
+  var state = {
+    list: (saved && Array.isArray(saved.list) && saved.list.length > 1) ? saved.list.filter(function(c){return NAMES[c];}) : ["PKR","USD","EUR","GBP","AED","SAR"],
+    active: (saved && saved.active) || "PKR",
+    amount: (saved && typeof saved.amount === "string") ? saved.amount : "1000"
+  };
+  if (state.list.length < 2) state.list = ["PKR","USD","EUR","GBP","AED","SAR"];
+  if (state.list.indexOf(state.active) < 0) state.active = state.list[0];
+
+  var cache = load("cc_rates");
+  var rates = (cache && cache.rates) ? cache.rates : FALLBACK;
+  var source = (cache && cache.rates) ? "saved" : "sample";
+  var lastUpdate = cache ? cache.ts : null;
+  var live = false;
+
+  var $list = document.getElementById("list");
+  var $sel = document.getElementById("addSel");
+  var $dot = document.getElementById("dot");
+  var $status = document.getElementById("statusText");
+  var $refresh = document.getElementById("refresh");
+
+  function num(){ var n = parseFloat(state.amount); return isFinite(n) ? n : 0; }
+  function convert(amt, from, to){
+    if (!rates[from] || !rates[to]) return NaN;
+    return amt / rates[from] * rates[to];
+  }
+  function fmt(n){
+    if (!isFinite(n)) return "—";
+    var a = Math.abs(n);
+    return n.toLocaleString("en-US", {minimumFractionDigits: a >= 1 ? 2 : 0, maximumFractionDigits: a >= 1 ? 2 : (a === 0 ? 0 : 6)});
+  }
+  function fmtRate(n){
+    if (!isFinite(n)) return "—";
+    return n.toLocaleString("en-US", {maximumFractionDigits: n >= 100 ? 2 : (n >= 1 ? 4 : 6)});
+  }
+  function persist(){ save("cc_state", state); }
+
+  function displayValue(c){
+    if (c === state.active) return state.amount;
+    return fmt(convert(num(), state.active, c));
+  }
+
+  function updateValues(){
+    var rows = $list.querySelectorAll(".row");
+    for (var i = 0; i < rows.length; i++){
+      var c = rows[i].getAttribute("data-c");
+      var input = rows[i].querySelector("input");
+      var isActive = c === state.active;
+      rows[i].classList.toggle("active", isActive);
+      if (!isActive) input.value = displayValue(c);
+      rows[i].querySelector(".rate").textContent = isActive ? "Type an amount here" :
+        "1 " + state.active + " = " + fmtRate(convert(1, state.active, c)) + " " + c;
+    }
+  }
+
+  function render(){
+    $list.innerHTML = "";
+    state.list.forEach(function(c){
+      var row = document.createElement("div");
+      row.className = "row";
+      row.setAttribute("data-c", c);
+
+      var label = document.createElement("div");
+      var code = document.createElement("span"); code.className = "code"; code.textContent = c;
+      var name = document.createElement("span"); name.className = "name"; name.textContent = NAMES[c] || c;
+      label.appendChild(code); label.appendChild(name);
+
+      var val = document.createElement("div"); val.className = "val";
+      var input = document.createElement("input");
+      input.type = "text"; input.inputMode = "decimal"; input.autocomplete = "off";
+      input.setAttribute("aria-label", "Amount in " + (NAMES[c] || c));
+      input.value = displayValue(c);
+      var rate = document.createElement("span"); rate.className = "rate";
+      val.appendChild(input); val.appendChild(rate);
+
+      input.addEventListener("focus", function(){ input.select(); });
+      input.addEventListener("input", function(){
+        var cleaned = input.value.replace(/,/g, "").replace(/[^0-9.]/g, "");
+        var firstDot = cleaned.indexOf(".");
+        if (firstDot >= 0) cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, "");
+        if (input.value !== cleaned) input.value = cleaned;
+        state.active = c;
+        state.amount = cleaned;
+        persist();
+        updateValues();
+      });
+
+      var rm = document.createElement("button");
+      rm.type = "button"; rm.className = "rm"; rm.textContent = "×";
+      rm.setAttribute("aria-label", "Remove " + c);
+      rm.disabled = state.list.length <= 2;
+      rm.addEventListener("click", function(){ removeCurrency(c); });
+
+      row.appendChild(label); row.appendChild(val); row.appendChild(rm);
+      $list.appendChild(row);
+    });
+    renderAddOptions();
+    updateValues();
+  }
+
+  function renderAddOptions(){
+    $sel.innerHTML = "";
+    var first = document.createElement("option");
+    first.value = ""; first.textContent = "Choose a currency…";
+    $sel.appendChild(first);
+    Object.keys(NAMES).filter(function(c){ return state.list.indexOf(c) < 0; })
+      .sort().forEach(function(c){
+        var o = document.createElement("option");
+        o.value = c; o.textContent = c + " — " + NAMES[c];
+        $sel.appendChild(o);
+      });
+  }
+
+  function removeCurrency(c){
+    if (state.list.length <= 2) return;
+    var idx = state.list.indexOf(c);
+    if (c === state.active){
+      var next = state.list[idx === 0 ? 1 : 0];
+      var v = convert(num(), state.active, next);
+      state.amount = isFinite(v) ? String(Math.round(v * 100) / 100) : "0";
+      state.active = next;
+    }
+    state.list.splice(idx, 1);
+    persist(); render();
+  }
+
+  $sel.addEventListener("change", function(){
+    var c = $sel.value;
+    if (c && state.list.indexOf(c) < 0){ state.list.push(c); persist(); render(); }
+    else renderAddOptions();
+  });
+
+  function timeAgo(ts){
+    if (!ts) return "";
+    var m = Math.round((Date.now() - ts) / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.round(m / 60);
+    if (h < 48) return h + " h ago";
+    return Math.round(h / 24) + " days ago";
+  }
+
+  function renderStatus(){
+    $dot.className = "dot";
+    if (live){
+      $dot.classList.add("live");
+      $status.textContent = "Live rates · updated " + timeAgo(lastUpdate);
+    } else if (source === "saved"){
+      $dot.classList.add("stale");
+      $status.textContent = "Offline · using rates saved " + timeAgo(lastUpdate);
+    } else {
+      $dot.classList.add("stale");
+      $status.textContent = "NOT LIVE: rough sample rates. Open this file in your browser with internet on.";
+    }
+  }
+
+  var fetching = false;
+  function tryFetch(src){
+    var ctl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = setTimeout(function(){ if (ctl) ctl.abort(); }, 10000);
+    return fetch(src.url, ctl ? {signal: ctl.signal, cache: "no-store"} : {cache: "no-store"})
+      .then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function(d){
+        clearTimeout(timer);
+        var r = src.parse(d);
+        if (!r || !r.PKR || !r.EUR || !r.GBP) throw new Error("Bad data");
+        return r;
+      }, function(e){ clearTimeout(timer); throw e; });
+  }
+  function fetchRates(){
+    if (fetching) return;
+    fetching = true; $refresh.disabled = true;
+    $status.textContent = "Updating rates…";
+    var i = 0;
+    function next(){
+      if (i >= SOURCES.length) return Promise.reject(new Error("all failed"));
+      return tryFetch(SOURCES[i++]).catch(next);
+    }
+    next().then(function(r){
+      rates = r; source = "live"; live = true; lastUpdate = Date.now();
+      save("cc_rates", {rates: rates, ts: lastUpdate});
+    }).catch(function(){ live = false; })
+    .then(function(){
+      fetching = false; $refresh.disabled = false;
+      renderStatus(); updateValues();
+    });
+  }
+
+  $refresh.addEventListener("click", fetchRates);
+  window.addEventListener("online", fetchRates);
+  window.addEventListener("offline", function(){ live = false; renderStatus(); });
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden && (!lastUpdate || Date.now() - lastUpdate > REFRESH_MS)) fetchRates();
+  });
+  setInterval(function(){ if (navigator.onLine !== false) fetchRates(); }, REFRESH_MS);
+  setInterval(renderStatus, 30000);
+
+  render();
+  renderStatus();
+  fetchRates();
+})();
+</script>
+</body>
+</html>
